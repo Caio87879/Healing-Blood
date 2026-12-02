@@ -1,13 +1,13 @@
 /* =============================================================
-   Healing Blood – js/script.js
+   HemoLink – js/script.js
    Seções:
-    1. Dados e regras          8. Recompensas e resgate
-    2. Utilitários             9. Históricos
-    3. Estado                 10. Agenda e calendário
-    4. Tema (claro/escuro)    11. Checklist "Posso doar?"
-    5. Autenticação           12. Perfil e compatibilidade
-    6. Navegação              13. Inicialização
-    7. Doações e lembrete
+    1. Dados e regras                     8. Início e histórico de doações
+    2. Utilitários                        9. Agenda e calendário
+    3. Estado                            10. Checklist "Posso doar?"
+    4. Tema                              11. Perfil e compatibilidade
+    5. Autenticação                      12. Campanhas, apoio ao deslocamento e patrocínio
+    6. Navegação e tela inicial          13. Conquistas e aprendizado
+    7. Doações e lembrete                14. Inicialização
    ============================================================= */
 
 
@@ -15,18 +15,8 @@
    1. DADOS E REGRAS
    ============================================================= */
 
-const REWARDS = [
-  { id: 1, name: "Passagem de ônibus", points: 50,  icon: "🚌", desc: "Uma passagem de ônibus gratuita em qualquer linha da cidade." },
-  { id: 2, name: "iFood",              points: 150, icon: "🍔", desc: "Voucher de R$30 para usar no iFood." },
-  { id: 3, name: "Uber",               points: 250, icon: "🚕", desc: "Crédito de R$40 para sua próxima corrida." },
-  { id: 4, name: "Farmácia",           points: 350, icon: "💊", desc: "Voucher de R$80 para medicamentos." },
-  { id: 5, name: "Vale combustível",   points: 400, icon: "⛽", desc: "R$60 de crédito em qualquer posto." },
-  { id: 6, name: "Streaming",          points: 600, icon: "📺", desc: "1 mês de Netflix ou Disney+ grátis." }
-];
-
 // M = masculino, F = feminino
-const DONATION_INTERVAL_DAYS = { M: 60,  F: 90 };   // intervalo entre doações
-const POINTS_PER_DONATION    = { M: 100, F: 150 };  // pontos por doação de sangue
+const DONATION_INTERVAL_DAYS = { M: 60,  F: 90 };   // intervalo mínimo entre doações (dias)
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const STORAGE_KEYS = {
@@ -38,17 +28,6 @@ const STORAGE_KEYS = {
 
 // Limite de doações em 12 meses
 const ANNUAL_LIMIT = { M: 4, F: 3 };
-
-// Instituições do Recife que recebem pontos. O código é o identificador interno.
-// (Exemplos: confirmar parceria com cada instituição antes de publicar.)
-const INSTITUTIONS = [
-  { code: "HBI-001", name: "ONG Juntando as Sílabas",                  area: "Crianças · Alto do Pascoal" },
-  { code: "HBI-002", name: "APA Severino Chaves",                      area: "Animais abandonados" },
-  { code: "HBI-003", name: "Fundo Municipal da Pessoa Idosa do Recife", area: "Idosos" },
-  { code: "HBI-004", name: "ONG Samaritanos",                          area: "Pessoas em situação de rua" },
-  { code: "HBI-005", name: "Hemope",                                   area: "Saúde · hemocentro de Pernambuco" },
-  { code: "HBI-006", name: "Santa Casa de Misericórdia do Recife",     area: "Saúde e assistência social" }
-];
 
 const BLOOD_TYPES = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
 
@@ -106,6 +85,60 @@ const CHECKLIST = {
 };
 
 
+// Conquistas simbólicas. Cada uma tem um critério claro e é pessoal:
+// não vale prêmio, desconto ou vantagem, e não existe ranking.
+const ACHIEVEMENTS = [
+  { id: "first",   icon: "drop",  title: "Primeira doação",       rule: "Ter a primeira doação de sangue confirmada.",                         test: s => s.donations >= 1 },
+  { id: "five",    icon: "drop",  title: "5 doações",             rule: "Ter 5 doações confirmadas.",                                           test: s => s.donations >= 5 },
+  { id: "ten",     icon: "star",  title: "10 doações",            rule: "Ter 10 doações confirmadas.",                                          test: s => s.donations >= 10 },
+  { id: "regular", icon: "calendar",   title: "Doador(a) regular",     rule: "Fazer 3 doações confirmadas em um período de 12 meses.",               test: s => s.last12 >= 3 },
+  { id: "ontime",  icon: "check", title: "Voltou no prazo",       rule: "Doar de novo em até 30 dias depois de liberado(a) para doar.",         test: s => s.onTime },
+  { id: "planner", icon: "calendar",   title: "Planejador(a)",         rule: "Agendar uma doação no calendário.",                                    test: s => s.planned },
+  { id: "ready",   icon: "check", title: "Preparado(a)",          rule: "Completar o checklist \"Posso doar?\" sem nenhum impedimento.",       test: s => s.ready },
+  { id: "profile", icon: "heart", title: "Perfil completo",       rule: "Preencher tipo sanguíneo, nascimento e peso no perfil.",               test: s => s.profileDone },
+  { id: "quiz",    icon: "star",  title: "Sabe tudo de doação",   rule: "Acertar pelo menos 4 de 5 perguntas no quiz Mitos e verdades.",        test: s => s.quizBest >= 4 }
+];
+
+// Quiz "Mitos e verdades" (a: true = verdade, false = mito)
+const QUIZ = [
+  { q: "Quem tem tatuagem nunca mais pode doar sangue.", a: false,
+    why: "É mito. Depois de uma tatuagem é preciso esperar um tempo (de 6 a 12 meses, conforme o serviço), e depois a doação é liberada." },
+  { q: "Para doar sangue, o ideal é ir em jejum.", a: false,
+    why: "É mito. Você deve estar alimentado e hidratado. Só evite refeições gordurosas nas 3 horas antes." },
+  { q: "O corpo repõe o líquido (plasma) doado em cerca de 24 a 48 horas.", a: true,
+    why: "É verdade. As células do sangue levam algumas semanas para se recompor, por isso existe um intervalo entre as doações." },
+  { q: "Uma única doação pode ajudar até 4 pessoas.", a: true,
+    why: "É verdade. O sangue é separado em componentes (como hemácias, plasma e plaquetas) que podem beneficiar pacientes diferentes." },
+  { q: "Doar sangue pode transmitir doenças para quem doa.", a: false,
+    why: "É mito. Todo o material da coleta é estéril, descartável e usado uma única vez." }
+];
+
+// Campanhas de conscientização.
+// Para exibir um apoiador: sponsor: { name: "Nome do apoiador", note: "Apoia a divulgação desta campanha" }
+const CAMPAIGNS = [
+  { tag: "Conscientização", title: "Junho Vermelho", sponsor: null,
+    text: "Mês de mobilização para lembrar que os estoques de sangue precisam de doadores o ano todo. Em 14 de junho é o Dia Mundial do Doador de Sangue." },
+  { tag: "Conscientização", title: "Doe com regularidade", sponsor: null,
+    text: "Os intervalos existem para proteger a sua saúde: 60 dias para homens e 90 para mulheres. Marque a próxima doação no calendário e convide alguém para ir com você." },
+  { tag: "Conscientização", title: "Doar é voluntário e altruísta", sponsor: null,
+    text: "A doação de sangue não pode render pagamento, prêmio ou vantagem ao doador. Por isso o HemoLink reconhece a sua dedicação com conquistas simbólicas, sem recompensas materiais." }
+];
+
+// Caravanas e pontos de encontro organizados por hemocentros ou instituições parceiras.
+// Formato: { title: "Caravana Hemope", date: "2026-12-10", meeting: "Local de saída", org: "Quem organiza" }
+const CARAVANS = [];
+
+// Diretrizes sugeridas para patrocínio institucional (validar com o hemocentro e o jurídico)
+const SPONSOR_CONDITIONS = [
+  "O patrocínio financia a campanha (divulgação, materiais, transporte coletivo organizado), nunca o doador.",
+  "Nenhum brinde, desconto, cupom, crédito ou outra vantagem pode ser oferecido a quem doa por causa da doação.",
+  "A campanha é alinhada com o hemocentro (por exemplo, o Hemope), que valida mensagens e logística.",
+  "A marca aparece como \"Apoio institucional\", sem oferta comercial ligada à doação.",
+  "Prestação de contas simples: o que foi financiado e quantas pessoas a campanha alcançou.",
+  "Revisão jurídica antes de publicar."
+];
+
+
 /* =============================================================
    2. UTILITÁRIOS
    ============================================================= */
@@ -149,11 +182,15 @@ const svgIcon = name => `<svg class="i"><use href="#${name}"/></svg>`;
 
 let toastTimer;
 function toast(message) {
+  const text = [message, pendingUnlock].filter(Boolean).join(" · ");   // junta o aviso de conquista, se houver
+  pendingUnlock = "";
+  if (!text) return;
+
   const el = $("toast");
-  el.textContent = message;
+  el.textContent = text;
   el.classList.add("on");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove("on"), 2800);
+  toastTimer = setTimeout(() => el.classList.remove("on"), 3200);
 }
 
 
@@ -165,19 +202,21 @@ let users = {};
 try { users = JSON.parse(storage.get(STORAGE_KEYS.users)) || {}; } catch (e) { /* começa vazio */ }
 
 let me = null;               // usuário logado
+let pendingUnlock = "";       // aviso de conquista a exibir no próximo toast
 let meEmail = null;          // e-mail (chave) do usuário logado
 let authMode = "login";      // "login" | "reg"
-let donationFilter = "all";  // "all" | "sangue" | "doacao"
-let currentRewardId = null;  // recompensa aberta no modal
 
 const saveUsers = () => storage.set(STORAGE_KEYS.users, JSON.stringify(users));
 
-// Registra um item no histórico do usuário
-// type: "sangue" | "doacao" | "resgate"   ·   extra: campos opcionais (status, local…)
-function addHistory(type, name, icon, points, code, extra) {
-  me.hist.unshift({ t: type, name, icon, pts: points, code, d: new Date().toISOString(), ...extra });
+// Registra uma doação de sangue no histórico.
+// status: "validada" (confirmada) · no futuro também "pendente" e "recusada" (comprovante)
+function addDonation(extra) {
+  me.hist.unshift({ t: "sangue", name: "Doação de sangue", d: new Date().toISOString(), status: "validada", ...extra });
   saveUsers();
 }
+
+// Doações confirmadas, da mais recente para a mais antiga
+const getBloodDonations = () => me.hist.filter(h => h.t === "sangue" && (h.status || "validada") === "validada");
 
 
 /* =============================================================
@@ -228,6 +267,8 @@ function setAuthMode(mode) {
   $("asex").required = isRegister;
   $("apass2").required = isRegister;
 
+  $("apass").placeholder = isRegister ? "Crie uma senha (mínimo de 6 caracteres)" : "Digite sua senha";
+  $("apass").autocomplete = isRegister ? "new-password" : "current-password";
   $("abtn").textContent = isRegister ? "Criar conta" : "Entrar";
   $("aerr").textContent = "";
 }
@@ -250,7 +291,6 @@ async function submitAuth(event) {
       name,
       sex: $("asex").value,
       pass: await hashPassword(password),
-      points: 0,
       hist: []
     };
     saveUsers();
@@ -276,6 +316,8 @@ function startSession(email) {
   me.sched = me.sched || [];
   me.profile = me.profile || {};
   me.check = me.check || {};
+  me.badges = me.badges || {};
+  me.quiz = me.quiz || { best: 0 };
   me.created = me.created || new Date().toISOString();
 
   $("auth").classList.add("hide");
@@ -301,14 +343,23 @@ function askSex() {
     <div class="eta">Complete seu perfil</div>
     <h2 style="font-size:1.2rem">Qual é o seu sexo?</h2>
     <p style="color:var(--mu);font-size:.92rem;margin:4px 0 18px">
-      Usamos essa informação para definir o intervalo entre doações (60 dias para homens,
-      90 para mulheres) e os pontos de cada doação (100 para homens, 150 para mulheres).
+      Usamos essa informação para definir o intervalo entre doações:
+      60 dias para homens e 90 dias para mulheres.
     </p>
     <div class="mb">
       <button class="btn" onclick="setSex('M')">Masculino</button>
       <button class="btn" onclick="setSex('F')">Feminino</button>
     </div>`;
   $("modal").style.display = "flex";
+}
+
+function closeModal() {
+  $("modal").style.display = "none";
+}
+
+// Clique fora do modal fecha, exceto enquanto o perfil está incompleto
+function onBackdropClick(event) {
+  if (event.target === $("modal") && me && me.sex) closeModal();
 }
 
 function setSex(sex) {
@@ -323,7 +374,7 @@ function setSex(sex) {
    6. NAVEGAÇÃO E TELA INICIAL
    ============================================================= */
 
-const VIEWS = ["home", "don", "res", "chk", "prof"];
+const VIEWS = ["home", "don", "camp", "ach", "chk", "prof"];
 
 function showView(view) {
   VIEWS.forEach(v => {
@@ -338,20 +389,22 @@ function refresh() {
   const today = dateKey(new Date());
   me.sched = me.sched.filter(s => s.date >= today);   // descarta agendamentos que já passaram
 
-  $("points").textContent = me.points;
-  $("lead").textContent = me.sex
-    ? `Cada doação sua vale ${POINTS_PER_DONATION[me.sex]} pontos (mulheres recebem 150; homens, 100).`
-    : "";
+  checkAchievements();
   $("sdate").min = dateKey(minScheduleDate());
+  $("sdate-hint").textContent = scheduleHint();
 
-  renderRewards();
+  renderHome();
   renderReminder();
   renderCalendar();
   renderSchedules();
   renderDonations();
-  renderRedemptions();
+  renderCampaigns();
+  renderAchievements();
+  renderQuiz();
   renderChecklist();
   renderProfile();
+
+  if (pendingUnlock) setTimeout(() => toast(""), 0);   // mostra a conquista se nenhum outro aviso o fizer
 }
 
 
@@ -363,7 +416,7 @@ function refresh() {
 // Considera o intervalo mínimo e o limite de doações em 12 meses.
 function getNextDonation() {
   const interval = DONATION_INTERVAL_DAYS[me.sex] || 60;
-  const blood = me.hist.filter(h => h.t === "sangue");   // da mais recente para a mais antiga
+  const blood = getBloodDonations();
   if (!blood.length) return { ok: true, interval };
 
   let next = new Date(new Date(blood[0].d).getTime() + interval * DAY_MS);
@@ -393,7 +446,7 @@ function buildCalendarLink(date) {
   const end = new Date(date.getTime() + DAY_MS);
 
   return "https://calendar.google.com/calendar/render?action=TEMPLATE"
-    + "&text=" + encodeURIComponent("Doar sangue – Healing Blood")
+    + "&text=" + encodeURIComponent("Doar sangue – HemoLink")
     + "&details=" + encodeURIComponent("Você já pode doar sangue novamente. Doe sangue, salve vidas.")
     + "&dates=" + fmt(date) + "/" + fmt(end);
 }
@@ -418,7 +471,7 @@ function renderReminder() {
     text = `${esc(upcoming.place)} · ${days === 0 ? "é hoje" : "em " + days + (days === 1 ? " dia" : " dias")}.`;
     action = `<a class="btn sec sm" target="_blank" rel="noopener" href="${buildCalendarLink(parseKey(upcoming.date))}">Lembrar na agenda</a>`;
   } else if (info.ok) {
-    const first = !me.hist.some(h => h.t === "sangue");
+    const first = !getBloodDonations().length;
     title = "Você já está em época de doar sangue";
     text = first
       ? "Você ainda não registrou nenhuma doação e não tem data marcada. Que tal agendar a primeira?"
@@ -449,13 +502,13 @@ function goSchedule() {
   $("sched-box").scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
-/* FUTURO – validação por comprovante
+/* FUTURO – confirmação por comprovante
    1. o usuário anexa o comprovante (foto/PDF) do hemocentro → status "pendente"
    2. o servidor analisa o documento (nome, data, local)
-   3. se válido → status "validada" e os pontos são liberados; senão → "recusada"
-   addHistory já aceita { status, local } para guardar esses dados. */
+   3. se válido → status "validada" (entra no histórico e nas conquistas); senão → "recusada"
+   addDonation já aceita { status, local } para guardar esses dados. */
 
-// Botão "Registrar doação de sangue" (demonstração; respeita o intervalo)
+// Botão "Registrar doação" (demonstração; respeita o intervalo)
 function doarSangue() {
   const info = getNextDonation();
   if (!info.ok) {
@@ -463,234 +516,61 @@ function doarSangue() {
     return toast(`Você poderá doar de novo em ${info.daysLeft} ${dias} (${formatDate(info.next)}).`);
   }
 
-  const points = POINTS_PER_DONATION[me.sex];
-  me.points += points;
-  addHistory("sangue", "Doação de sangue", "", points, undefined,
-    { status: "validada", local: "Registro manual (demonstração)" });
+  addDonation({ local: "Registro manual (demonstração)" });
 
   const today = dateKey(new Date());
   me.sched = me.sched.filter(s => s.date > today);   // a doação de hoje cumpre o agendamento
   saveUsers();
   refresh();
-  toast(`Doação registrada: +${points} pontos`);
+  toast("Doação registrada. Obrigado por doar!");
 }
-
-// Doar pontos para uma instituição
-function doarInstituicao() {
-  const inst = INSTITUTIONS.find(i => i.code === $("inst").value);
-  const value = parseInt($("valor").value, 10);
-
-  if (isNaN(value) || value <= 0) return toast("Digite uma quantidade válida.");
-  if (value > me.points) return toast("Você não tem pontos suficientes.");
-
-  me.points -= value;
-  addHistory("doacao", "Doação para " + inst.name, "", -value, inst.code);
-  $("valor").value = "";
-  refresh();
-  toast(`Você doou ${value} pontos para ${inst.name} (código ${inst.code}).`);
-}
-
-function renderInstitutions() {
-  $("inst").innerHTML = INSTITUTIONS.map(i => `<option value="${i.code}">${i.name}</option>`).join("");
-  showInstitution();
-}
-
-function showInstitution() {
-  const inst = INSTITUTIONS.find(i => i.code === $("inst").value);
-  $("inst-info").textContent = `${inst.area} · Código da instituição: ${inst.code}`;
-}
-
 
 /* =============================================================
-   8. RECOMPENSAS E RESGATE (modal em 3 etapas)
+   8. INÍCIO E HISTÓRICO DE DOAÇÕES
    ============================================================= */
 
-function renderRewards() {
-  $("grid").innerHTML = REWARDS.map(r => {
-    const progress = Math.min(me.points / r.points * 100, 100);
-    const available = progress >= 100;
-    return `
-      <div class="rc" onclick="openReward(${r.id})">
-        <div class="top">
-          <div class="tile">${r.icon}</div>
-          <div>
-            <h3>${r.name}</h3>
-            <span class="pr">${r.points} pontos</span>
-          </div>
-        </div>
-        <div class="bar"><i style="width:${progress}%"></i></div>
-        <div class="row">
-          <span class="st ${available ? "ok" : ""}">
-            ${available ? "Disponível para resgate" : "Faltam " + (r.points - me.points) + " pontos"}
-          </span>
-          <button class="btn sec sm">Detalhes</button>
-        </div>
-      </div>`;
-  }).join("");
+function renderHome() {
+  const blood = getBloodDonations();
+  const info = getNextDonation();
+
+  $("hstats").innerHTML = `
+    <div class="stat"><b>${blood.length}</b><span>Doações de sangue</span></div>
+    <div class="stat"><b>${blood.length ? formatDate(new Date(blood[0].d)) : "—"}</b><span>Última doação</span></div>
+    <div class="stat"><b>${info.ok ? "Agora" : formatDate(info.next)}</b><span>Próxima liberada</span></div>
+    <div class="stat"><b>${Object.keys(me.badges).length}/${ACHIEVEMENTS.length}</b><span>Conquistas</span></div>`;
 }
 
-function openReward(id) {
-  currentRewardId = id;
-  step1();
-  $("modal").style.display = "flex";
-}
-
-function closeModal() {
-  $("modal").style.display = "none";
-}
-
-// Clique fora do modal fecha, exceto enquanto o perfil está incompleto
-function onBackdropClick(event) {
-  if (event.target === $("modal") && me && me.sex) closeModal();
-}
-
-const currentReward = () => REWARDS.find(r => r.id === currentRewardId);
-
-// Etapa 1 – detalhes
-function step1() {
-  const r = currentReward();
-  const canRedeem = me.points >= r.points;
-
-  $("mc").innerHTML = `
-    <div class="eta">Etapa 1 de 3 · Detalhes</div>
-    <div class="mh">
-      <div class="tile">${r.icon}</div>
-      <div><h2>${r.name}</h2><span class="pr">${r.points} pontos</span></div>
-    </div>
-    <div class="dsc"><strong>Como resgatar</strong><br>${r.desc} Depois de confirmar, você recebe um código para usar.</div>
-    <div class="mb">
-      <button class="btn sec" onclick="closeModal()">Fechar</button>
-      <button class="btn" ${canRedeem ? "" : "disabled"} onclick="step2()">
-        ${canRedeem ? "Continuar" : "Pontos insuficientes"}
-      </button>
-    </div>`;
-}
-
-// Etapa 2 – confirmação com o resumo do saldo
-function step2() {
-  const r = currentReward();
-
-  $("mc").innerHTML = `
-    <div class="eta">Etapa 2 de 3 · Confirmação</div>
-    <h2 style="font-size:1.2rem">Confirmar resgate</h2>
-    <p style="color:var(--mu);font-size:.92rem;margin-top:2px">Confira os dados antes de continuar.</p>
-    <div class="sum">
-      <div><span>Recompensa</span><span>${r.icon} ${r.name}</span></div>
-      <div><span>Saldo atual</span><span>${me.points} pts</span></div>
-      <div><span>Custo</span><span class="neg">− ${r.points} pts</span></div>
-      <div><span>Saldo após o resgate</span><span>${me.points - r.points} pts</span></div>
-    </div>
-    <div class="mb">
-      <button class="btn sec" onclick="step1()">Voltar</button>
-      <button class="btn" onclick="confirmRedeem()">Confirmar resgate</button>
-    </div>`;
-}
-
-// Etapa 3 – resgate concluído, com código
-function confirmRedeem() {
-  const r = currentReward();
-  if (me.points < r.points) {
-    toast("Pontos insuficientes.");
-    return closeModal();
-  }
-
-  const part = () => Math.random().toString(36).slice(2, 6).toUpperCase();
-  const code = `HB-${part()}-${part()}`;
-
-  me.points -= r.points;
-  addHistory("resgate", r.name, r.icon, -r.points, code);
-  refresh();
-
-  $("mc").innerHTML = `
-    <div class="eta">Etapa 3 de 3 · Concluído</div>
-    <div class="chk">✓</div>
-    <h2 style="font-size:1.2rem">Resgate concluído</h2>
-    <p style="color:var(--mu);font-size:.92rem;margin-top:2px">${esc(r.name)} foi adicionado à sua conta.</p>
-    <div class="cbox"><small>Seu código</small><b>${code}</b></div>
-    <p style="font-size:.85rem;color:var(--mu);margin-bottom:18px">
-      Novo saldo: <strong>${me.points} pontos</strong>. O código fica salvo na aba Resgates.
-    </p>
-    <div class="mb">
-      <button class="btn sec" onclick="closeModal()">Fechar</button>
-      <button class="btn" onclick="closeModal(); showView('res')">Ver resgates</button>
-    </div>`;
-}
-
-
-/* =============================================================
-   9. HISTÓRICOS
-   ============================================================= */
-
-function copyCode(code, button) {
-  try { navigator.clipboard.writeText(code); } catch (e) { /* ignora */ }
-  const original = button.textContent;
-  button.textContent = "Copiado";
-  setTimeout(() => button.textContent = original, 1200);
-}
-
-// Uma linha de histórico (doação de sangue, doação a instituição ou resgate)
+// Uma linha do histórico de doações
 function historyRow(h) {
-  const icon = h.t === "sangue" ? svgIcon("drop")
-             : h.t === "doacao" ? svgIcon("heart")
-             : h.icon;
-
   return `
     <div class="hi">
-      <div class="ic">${icon}</div>
-      <div class="in"><b>${esc(h.name)}</b><small>${formatDateTime(h.d)}${h.local ? " · " + esc(h.local) : ""}</small></div>
-      ${h.code ? `<button class="code" title="Copiar código" onclick="copyCode('${h.code}', this)">${h.code}</button>` : ""}
-      ${h.t === "resgate" ? `<span class="badge">Concluído</span>` : ""}
-      <div class="hp ${h.pts > 0 ? "pos" : ""}">${h.pts > 0 ? "+" : ""}${h.pts} pts</div>
+      <div class="ic">${svgIcon("drop")}</div>
+      <div class="in">
+        <b>${esc(h.name)}</b>
+        <small>${formatDateTime(h.d)}${h.local ? " · " + esc(h.local) : ""}</small>
+      </div>
+      <span class="tag-ok">Confirmada</span>
     </div>`;
-}
-
-const emptyState = (message, buttonLabel, view) => `
-  <div class="list">
-    <div class="empty">${message}<br><br>
-      <button class="btn" onclick="showView('${view}')">${buttonLabel}</button>
-    </div>
-  </div>`;
-
-// ----- Aba Doações -----
-function setDonationFilter(filter) {
-  donationFilter = filter;
-  ["all", "sangue", "doacao"].forEach(f => $("d-" + f).className = f === filter ? "on" : "");
-  renderDonations();
 }
 
 function renderDonations() {
-  const blood = me.hist.filter(h => h.t === "sangue");
-  const given = me.hist.filter(h => h.t === "doacao");
+  const blood = getBloodDonations();
+  const last12 = blood.filter(h => Date.now() - new Date(h.d) < 365 * DAY_MS).length;
 
   $("dstats").innerHTML = `
-    <div class="stat"><b>${blood.length}</b><span>Doações de sangue</span></div>
-    <div class="stat"><b>${blood.reduce((sum, h) => sum + h.pts, 0)}</b><span>Pontos recebidos</span></div>
-    <div class="stat"><b>${given.reduce((sum, h) => sum - h.pts, 0)}</b><span>Pontos doados</span></div>`;
+    <div class="stat"><b>${blood.length}</b><span>Doações no total</span></div>
+    <div class="stat"><b>${last12}</b><span>Nos últimos 12 meses</span></div>
+    <div class="stat"><b>${blood.length ? formatDate(new Date(blood[0].d)) : "—"}</b><span>Última doação</span></div>`;
 
-  const items = me.hist.filter(h =>
-    donationFilter === "all" ? (h.t === "sangue" || h.t === "doacao") : h.t === donationFilter);
-
-  $("dlist").innerHTML = items.length
-    ? `<div class="list">${items.map(historyRow).join("")}</div>`
-    : emptyState("Nenhuma doação por aqui ainda.", "Registrar doação", "home");
-}
-
-// ----- Aba Resgates -----
-function renderRedemptions() {
-  const redeemed = me.hist.filter(h => h.t === "resgate");
-
-  $("rstats").innerHTML = `
-    <div class="stat"><b>${redeemed.length}</b><span>Resgates feitos</span></div>
-    <div class="stat"><b>${redeemed.reduce((sum, h) => sum - h.pts, 0)}</b><span>Pontos gastos</span></div>`;
-
-  $("rlist").innerHTML = redeemed.length
-    ? `<div class="list">${redeemed.map(historyRow).join("")}</div>`
-    : emptyState("Você ainda não resgatou nenhuma recompensa.", "Ver recompensas", "home");
+  $("dlist").innerHTML = blood.length
+    ? `<div class="list">${blood.map(historyRow).join("")}</div>`
+    : `<div class="list"><div class="empty">Nenhuma doação registrada ainda.<br><br>
+         <button class="btn" onclick="goSchedule()">Agendar a primeira</button></div></div>`;
 }
 
 
 /* =============================================================
-   10. AGENDA E CALENDÁRIO
+   9. AGENDA E CALENDÁRIO
    ============================================================= */
 
 const pad = n => String(n).padStart(2, "0");
@@ -711,6 +591,20 @@ function minScheduleDate() {
   return next > today ? next : today;
 }
 
+function goToday() {
+  calMonth = startOfToday();
+  calMonth.setDate(1);
+  renderCalendar();
+}
+
+// Texto de ajuda do formulário de agendamento
+function scheduleHint() {
+  const info = getNextDonation();
+  return info.ok
+    ? "Você já pode doar. Escolha uma data a partir de hoje."
+    : `Você poderá doar a partir de ${formatDate(info.next)}. Escolha uma data a partir daí.`;
+}
+
 function changeMonth(step) {
   calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + step, 1);
   renderCalendar();
@@ -722,26 +616,30 @@ function renderCalendar() {
   const offset = new Date(y, m, 1).getDay();
   const total = new Date(y, m + 1, 0).getDate();
 
-  const donated = new Set(me.hist.filter(h => h.t === "sangue").map(h => dateKey(new Date(h.d))));
+  const donated = new Set(getBloodDonations().map(h => dateKey(new Date(h.d))));
   const scheduled = new Set(me.sched.map(s => s.date));
   const info = getNextDonation();
   const eligible = info.ok ? null : dateKey(info.next);
   const today = dateKey(new Date());
+  const min = dateKey(minScheduleDate());   // primeiro dia em que dá para agendar
+  const selected = $("sdate").value;
 
   let cells = ["D", "S", "T", "Q", "Q", "S", "S"].map(w => `<span class="wd">${w}</span>`).join("");
   cells += '<span class="cd empty"></span>'.repeat(offset);
 
   for (let d = 1; d <= total; d++) {
     const key = `${y}-${pad(m + 1)}-${pad(d)}`;
-    const cls = ["cd", donated.has(key) && "don", scheduled.has(key) && "sch",
-                 key === eligible && "elig", key === today && "today"].filter(Boolean).join(" ");
+    const cls = ["cd", donated.has(key) && "don", scheduled.has(key) && "sch", key === eligible && "elig",
+                 key === today && "today", key === selected && "sel",
+                 key < min && !donated.has(key) && !scheduled.has(key) && "off"].filter(Boolean).join(" ");
     const tip = donated.has(key) ? "Doação de sangue"
               : scheduled.has(key) ? "Doação agendada"
               : key === eligible ? "Liberada para doar a partir deste dia" : "";
     cells += `<button class="${cls}" title="${tip}" onclick="pickDay('${key}')">${d}</button>`;
   }
 
-  const title = calMonth.toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+  const monthName = calMonth.toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+  const title = monthName.charAt(0).toUpperCase() + monthName.slice(1);   // "Dezembro de 2026"
   $("cal").innerHTML = `
     <div class="cal-h">
       <button onclick="changeMonth(-1)" aria-label="Mês anterior">‹</button>
@@ -754,6 +652,7 @@ function renderCalendar() {
       <span><i style="border:2px dashed var(--r)"></i>Agendada</span>
       <span><i style="border:2px solid var(--ok)"></i>Liberada</span>
       <span><i style="border:1px solid var(--mu)"></i>Hoje</span>
+      <button class="linkbtn" onclick="goToday()">Ir para hoje</button>
     </div>`;
 }
 
@@ -762,6 +661,7 @@ function pickDay(key) {
   const min = dateKey(minScheduleDate());
   if (key < min) return toast(`Você poderá agendar a partir de ${fmtKey(min)}.`);
   $("sdate").value = key;
+  renderCalendar();
   toast(`Data ${fmtKey(key)} selecionada. Escolha o local e confirme.`);
   $("sched-box").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
@@ -769,16 +669,19 @@ function pickDay(key) {
 function addSchedule() {
   const date = $("sdate").value;
   const place = $("splace").value;
+  const transport = $("stransport").checked;   // interesse em apoio ao deslocamento (caravana/ponto de encontro)
   const min = dateKey(minScheduleDate());
 
   if (!date) return toast("Escolha uma data.");
   if (date < min) return toast(`Você poderá doar a partir de ${fmtKey(min)}.`);
   if (me.sched.some(s => s.date === date)) return toast("Você já tem uma doação agendada nesse dia.");
 
-  me.sched.push({ id: Date.now().toString(36), date, place });
+  me.sched.push({ id: Date.now().toString(36), date, place, transport });
   me.sched.sort((a, b) => a.date.localeCompare(b.date));
+  me.planned = true;
   saveUsers();
   $("sdate").value = "";
+  $("stransport").checked = false;
   refresh();
   toast("Doação agendada.");
 }
@@ -792,18 +695,27 @@ function cancelSchedule(id) {
 
 function renderSchedules() {
   $("slist").innerHTML = me.sched.length
-    ? me.sched.map(s => `
-        <div class="hi">
-          <div class="in"><b>${fmtKey(s.date)}</b><small>${esc(s.place)}</small></div>
-          <a class="btn sec sm" target="_blank" rel="noopener" href="${buildCalendarLink(parseKey(s.date))}">Agenda</a>
-          <button class="btn sec sm" onclick="cancelSchedule('${s.id}')">Cancelar</button>
-        </div>`).join("")
-    : `<p class="note" style="margin:0">Nenhuma doação agendada.</p>`;
+    ? me.sched.map(s => {
+        const day = parseKey(s.date);
+        const days = Math.round((day - startOfToday()) / DAY_MS);
+        const when = days === 0 ? "hoje" : days === 1 ? "amanhã" : `em ${days} dias`;
+        const weekday = day.toLocaleDateString("pt-BR", { weekday: "long" });
+        return `
+          <div class="hi">
+            <div class="in">
+              <b>${fmtKey(s.date)} <span class="when-tag">${when}</span></b>
+              <small>${weekday} · ${esc(s.place)}${s.transport ? " · interesse em apoio ao deslocamento" : ""}</small>
+            </div>
+            <a class="btn sec sm" target="_blank" rel="noopener" href="${buildCalendarLink(day)}">Agenda</a>
+            <button class="btn sec sm" onclick="cancelSchedule('${s.id}')">Cancelar</button>
+          </div>`;
+      }).join("")
+    : `<p class="note" style="margin:0">Nenhuma doação agendada. Escolha um dia no calendário ou use o campo de data.</p>`;
 }
 
 
 /* =============================================================
-   11. CHECKLIST "POSSO DOAR?"
+   10. CHECKLIST "POSSO DOAR?"
    ============================================================= */
 
 function renderChecklist() {
@@ -829,6 +741,9 @@ function toggleCheck(id, checked) {
   me.check[id] = checked;
   saveUsers();
   renderChecklistResult();
+  checkAchievements();
+  renderAchievements();
+  if (pendingUnlock) toast("");
 }
 
 function resetChecklist() {
@@ -883,7 +798,7 @@ function renderChecklistResult() {
 
 
 /* =============================================================
-   12. PERFIL E COMPATIBILIDADE
+   11. PERFIL E COMPATIBILIDADE
    ============================================================= */
 
 function ageFrom(birthKey) {
@@ -897,11 +812,11 @@ function ageFrom(birthKey) {
 function renderProfile() {
   const p = me.profile;
   const age = ageFrom(p.birth);
-  const blood = me.hist.filter(h => h.t === "sangue");
+  const blood = getBloodDonations();
   const info = getNextDonation();
 
   const bloodOptions = ["", ...BLOOD_TYPES]
-    .map(t => `<option value="${t}" ${p.blood === t ? "selected" : ""}>${t || "Não informado"}</option>`).join("");
+    .map(t => `<option value="${t}" ${p.blood === t ? "selected" : ""}>${t || "Selecione"}</option>`).join("");
 
   const hints = [];
   if (age !== null && (age < 16 || age > 69)) hints.push("Idade fora do intervalo geral para doação (16 a 69 anos).");
@@ -919,7 +834,7 @@ function renderProfile() {
     <div class="cols">
       <div class="box" style="max-width:none">
         <div class="fgrid">
-          <div><label for="pname">Nome</label><input id="pname" value="${esc(me.name)}" autocomplete="name"></div>
+          <div><label for="pname">Nome</label><input id="pname" value="${esc(me.name)}" placeholder="Digite seu nome completo" autocomplete="name"></div>
           <div><label for="pmail">E-mail</label><input id="pmail" value="${esc(meEmail)}" readonly></div>
           <div><label for="psex">Sexo</label>
             <select id="psex">
@@ -928,8 +843,8 @@ function renderProfile() {
             </select></div>
           <div><label for="pblood">Tipo sanguíneo</label><select id="pblood">${bloodOptions}</select></div>
           <div><label for="pbirth">Data de nascimento</label><input id="pbirth" type="date" value="${p.birth || ""}" max="${dateKey(new Date())}"></div>
-          <div><label for="pweight">Peso (kg)</label><input id="pweight" type="number" min="20" max="300" step="0.1" value="${p.weight || ""}"></div>
-          <div><label for="pcity">Cidade</label><input id="pcity" value="${esc(p.city ?? "Recife")}"></div>
+          <div><label for="pweight">Peso (kg)</label><input id="pweight" type="number" min="20" max="300" step="0.1" value="${p.weight || ""}" placeholder="Ex.: 65"></div>
+          <div><label for="pcity">Cidade</label><input id="pcity" value="${esc(p.city ?? "Recife")}" placeholder="Ex.: Recife"></div>
         </div>
         <button class="btn" style="justify-self:start" onclick="saveProfile()">Salvar perfil</button>
       </div>
@@ -945,7 +860,7 @@ function renderProfile() {
           <div><span>Doações de sangue</span><b>${blood.length}</b></div>
           <div><span>Última doação</span><b>${blood.length ? formatDate(new Date(blood[0].d)) : "—"}</b></div>
           <div><span>Próxima liberada</span><b>${info.ok ? "Agora" : formatDate(info.next)}</b></div>
-          <div><span>Pontos</span><b>${me.points}</b></div>
+          <div><span>Conquistas</span><b>${Object.keys(me.badges).length} de ${ACHIEVEMENTS.length}</b></div>
           <div><span>Membro desde</span><b>${formatDate(new Date(me.created))}</b></div>
         </div>
         ${hints.map(h => `<p class="warnnote">${h}</p>`).join("")}
@@ -974,12 +889,165 @@ function saveProfile() {
 
 
 /* =============================================================
-   13. INICIALIZAÇÃO
+   12. CAMPANHAS, APOIO AO DESLOCAMENTO E PATROCÍNIO
+   ============================================================= */
+
+function renderCampaigns() {
+  $("camp-list").innerHTML = CAMPAIGNS.map(c => `
+    <div class="camp">
+      <span class="soon" style="margin:0">${c.tag}</span>
+      <h3>${c.title}</h3>
+      <p>${c.text}</p>
+      ${c.sponsor ? `<div class="spons">Apoio institucional: <b>${esc(c.sponsor.name)}</b>${c.sponsor.note ? " · " + esc(c.sponsor.note) : ""}</div>` : ""}
+    </div>`).join("");
+
+  $("transport-box").innerHTML = `
+    <div class="box" style="max-width:none">
+      <p style="font-size:.93rem">Chegar ao hemocentro não deveria ser um obstáculo. Aqui o apoio ao deslocamento é pensado como ação coletiva, organizada pelo hemocentro ou por instituições parceiras (caravanas e pontos de encontro), sem dinheiro, créditos ou vantagens ao doador.</p>
+      ${CARAVANS.length
+        ? `<div class="list">${CARAVANS.map(c => `
+            <div class="hi"><div class="in"><b>${esc(c.title)}</b>
+              <small>${fmtKey(c.date)} · ${esc(c.meeting)} · ${esc(c.org)}</small></div></div>`).join("")}</div>`
+        : `<p class="note" style="margin:0">Nenhuma caravana ou ponto de encontro disponível no momento. Ao agendar sua doação, marque o interesse em apoio e você será avisado(a) quando houver.</p>`}
+      <p class="note" style="margin:0">Antes de ativar qualquer apoio, o formato precisa ser validado com o hemocentro e com a assessoria jurídica, dentro dos limites da lei.</p>
+    </div>`;
+
+  $("sponsor-box").innerHTML = `
+    <div class="box" style="max-width:none">
+      <p style="font-size:.93rem">Empresas e instituições podem apoiar a divulgação e a estrutura de campanhas de conscientização. Diretrizes sugeridas para o apoio:</p>
+      <ol class="flow" style="color:var(--tx)">${SPONSOR_CONDITIONS.map(c => `<li>${c}</li>`).join("")}</ol>
+      <p class="note" style="margin:0">Base legal: a doação de sangue deve ser voluntária e não remunerada, e o doador não pode receber remuneração ou benefício, direto ou indireto (Lei 10.205/2001; Portaria de Consolidação MS nº 5/2017).</p>
+    </div>`;
+}
+
+
+/* =============================================================
+   13. CONQUISTAS E APRENDIZADO (quiz)
+   ============================================================= */
+
+// Números usados nos critérios das conquistas
+function achievementStats() {
+  const blood = getBloodDonations();
+  const interval = DONATION_INTERVAL_DAYS[me.sex] || 60;
+  const oldest = [...blood].reverse();
+  const p = me.profile;
+
+  // voltou em até 30 dias depois de liberado(a)?
+  const onTime = oldest.some((h, i) => i > 0 &&
+    new Date(h.d) - (new Date(oldest[i - 1].d).getTime() + interval * DAY_MS) <= 30 * DAY_MS);
+
+  return {
+    donations: blood.length,
+    last12: blood.filter(h => Date.now() - new Date(h.d) < 365 * DAY_MS).length,
+    onTime,
+    planned: Boolean(me.planned),
+    ready: CHECKLIST.basic.every(i => me.check[i.id])
+        && ![...CHECKLIST.temp, ...CHECKLIST.definitive].some(i => me.check[i.id]),
+    profileDone: Boolean(p.blood && p.birth && p.weight),
+    quizBest: me.quiz.best || 0
+  };
+}
+
+// Desbloqueia as conquistas cujo critério foi cumprido (uma vez conquistada, fica salva)
+function checkAchievements() {
+  const stats = achievementStats();
+  const fresh = [];
+  ACHIEVEMENTS.forEach(a => {
+    if (!me.badges[a.id] && a.test(stats)) {
+      me.badges[a.id] = new Date().toISOString();
+      fresh.push(a.title);
+    }
+  });
+  if (fresh.length) {
+    saveUsers();
+    pendingUnlock = "Conquista desbloqueada: " + fresh.join(", ");
+  }
+}
+
+function renderAchievements() {
+  $("ach-grid").innerHTML = ACHIEVEMENTS.map(a => {
+    const earned = me.badges[a.id];
+    return `
+      <div class="badge-card ${earned ? "got" : ""}">
+        <div class="bi">${svgIcon(a.icon)}</div>
+        <b>${a.title}</b>
+        <small>${a.rule}</small>
+        <span class="when">${earned ? "Conquistada em " + formatDate(new Date(earned)) : "Ainda não conquistada"}</span>
+      </div>`;
+  }).join("");
+}
+
+// ----- Quiz "Mitos e verdades" -----
+let quizState = { mode: "idle", i: 0, score: 0, picked: null };
+
+function startQuiz() {
+  quizState = { mode: "play", i: 0, score: 0, picked: null };
+  renderQuiz();
+}
+
+function answerQuiz(value) {
+  if (quizState.picked !== null) return;
+  quizState.picked = value;
+  if (value === QUIZ[quizState.i].a) quizState.score++;
+  renderQuiz();
+}
+
+function nextQuiz() {
+  quizState.i++;
+  quizState.picked = null;
+  if (quizState.i >= QUIZ.length) {
+    quizState.mode = "end";
+    me.quiz = { best: Math.max(me.quiz.best || 0, quizState.score), date: new Date().toISOString() };
+    saveUsers();
+    return refresh();
+  }
+  renderQuiz();
+}
+
+function renderQuiz() {
+  const box = $("quiz");
+  const total = QUIZ.length;
+
+  if (quizState.mode === "idle") {
+    box.innerHTML = `
+      <h3 style="font-size:1rem">Mitos e verdades sobre doação de sangue</h3>
+      <p style="font-size:.92rem;color:var(--mu)">${total} perguntas rápidas, com a explicação de cada resposta.</p>
+      ${me.quiz.best ? `<p class="note" style="margin:0">Seu melhor resultado: ${me.quiz.best} de ${total}</p>` : ""}
+      <button class="btn" style="justify-self:start" onclick="startQuiz()">Começar</button>`;
+    return;
+  }
+
+  if (quizState.mode === "end") {
+    box.innerHTML = `
+      <h3 style="font-size:1.1rem">Você acertou ${quizState.score} de ${total}</h3>
+      <p style="font-size:.92rem;color:var(--mu)">${quizState.score >= 4
+        ? "Conquista \"Sabe tudo de doação\" desbloqueada."
+        : "Acerte 4 ou mais para desbloquear a conquista. Tente de novo!"}</p>
+      <button class="btn" style="justify-self:start" onclick="startQuiz()">Jogar de novo</button>`;
+    return;
+  }
+
+  const q = QUIZ[quizState.i];
+  const answered = quizState.picked !== null;
+  const right = quizState.picked === q.a;
+  box.innerHTML = `
+    <div class="eta" style="margin:0">Pergunta ${quizState.i + 1} de ${total}</div>
+    <div class="bar" style="margin:0"><i style="width:${quizState.i / total * 100}%"></i></div>
+    <h3 class="qq">${q.q}</h3>
+    ${answered
+      ? `<div class="fb ${right ? "ok" : "no"}"><b>${right ? "Correto!" : "Não foi dessa vez."}</b> ${q.why}</div>
+         <button class="btn" style="justify-self:start" onclick="nextQuiz()">${quizState.i + 1 === total ? "Ver resultado" : "Próxima"}</button>`
+      : `<div class="mb"><button class="btn sec" onclick="answerQuiz(false)">Mito</button>
+         <button class="btn sec" onclick="answerQuiz(true)">Verdade</button></div>`}`;
+}
+
+
+/* =============================================================
+   14. INICIALIZAÇÃO
    ============================================================= */
 
 function init() {
   initTheme();
-  renderInstitutions();
   const email = storage.get(STORAGE_KEYS.session);
   if (email && users[email]) startSession(email);
 }
